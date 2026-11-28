@@ -16,6 +16,15 @@ class SeoulAPI(DataProvider):
         self.api_key = (api_key or os.getenv("SEOUL_API_KEY", "")).strip()
         self.fallback_provider = fallback_provider
 
+    @staticmethod
+    def _finite_float(value):
+        """숫자로 바꿀 수 있는 유한한 값이면 float, 아니면 None을 반환합니다."""
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return number if math.isfinite(number) else None
+
     def sample_data(self, place: Place, reason=None) -> UrbanData:
         data = self.fallback_provider.get_data(place)
         if data is not None:
@@ -81,12 +90,11 @@ class SeoulAPI(DataProvider):
                     low = high = None
             except (TypeError, ValueError, OverflowError):
                 low = high = None
-            try:
-                weather = float(weather_data.get("TEMP"))
-                if not math.isfinite(weather):
-                    weather = None
-            except (TypeError, ValueError, OverflowError):
-                weather = None
+            weather = self._finite_float(weather_data.get("TEMP"))
+            temp_min = self._finite_float(weather_data.get("MIN_TEMP"))
+            temp_max = self._finite_float(weather_data.get("MAX_TEMP"))
+            if temp_min is not None and temp_max is not None and temp_min > temp_max:
+                temp_min = temp_max = None
             forecast = weather_data.get("FCST24HOURS")
             if isinstance(forecast, list):
                 forecast = forecast[0] if forecast else None
@@ -115,6 +123,8 @@ class SeoulAPI(DataProvider):
                 area_name=area_name,
                 congestion=congestion or None,
                 weather=weather,
+                temp_min=temp_min,
+                temp_max=temp_max,
                 population_min=low,
                 population_max=high,
                 updated_at=updated_at,

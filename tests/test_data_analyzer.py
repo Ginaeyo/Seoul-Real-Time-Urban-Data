@@ -82,3 +82,27 @@ def test_compare_sources_uses_metadata_not_label():
     assert analyzer.calculate_average_temperature(a, b) is None
     b.weather = None
     assert analyzer.calculate_average_temperature(a, b) is None
+
+
+def test_saved_and_api_are_comparable_but_unavailable_is_not():
+    from urban_data import UrbanData
+    from congestion_levels import MIXED_SOURCES
+    analyzer = DataAnalyzer()
+    live = UrbanData("A", "붐빔", 10, data_source="api")
+    saved = UrbanData("B", "여유", 20, data_source="saved")
+    sample = UrbanData("C", "보통", 30, data_source="sample")
+    empty = UrbanData("D", data_source="unavailable")
+
+    assert analyzer.compare_urban_data(live, saved) == FIRST_MORE
+    assert analyzer.calculate_average_temperature(live, saved) == 15
+    assert analyzer.compare_urban_data(saved, sample) == MIXED_SOURCES
+    for pair in ((live, empty), (empty, sample), (empty, empty)):
+        assert analyzer.compare_urban_data(*pair) == UNKNOWN
+        assert analyzer.calculate_average_temperature(*pair) is None
+
+
+def test_traffic_level():
+    analyzer = DataAnalyzer()
+    for label, level in [("원활", 1), ("서행", 2), ("정체 (샘플)", 3), (" 원활 ", 1),
+                         (None, None), ("정보 없음", None), ("소통원활", None), (3, None)]:
+        assert analyzer.traffic_level(label) == level

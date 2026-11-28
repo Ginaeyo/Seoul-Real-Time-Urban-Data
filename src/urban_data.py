@@ -4,10 +4,12 @@ class UrbanData:
     def __init__(self, area_name=None, congestion=None, weather=None, population=None,
                  updated_at=None, traffic=None, traffic_sample=False, data_source="api",
                  rain_chance=None, dust_status=None, *, population_min=None,
-                 population_max=None, fallback_reason=None):
+                 population_max=None, fallback_reason=None, temp_min=None, temp_max=None):
         self.area_name = area_name
         self.congestion = congestion
         self.weather = weather
+        self.temp_min = temp_min  # 오늘 최저기온(°C), 없으면 None
+        self.temp_max = temp_max  # 오늘 최고기온(°C), 없으면 None
         self.population = population  # 기존 호출 호환용
         self.population_min = population_min
         self.population_max = population_max

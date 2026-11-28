@@ -27,5 +27,8 @@ class SampleDataProvider(DataProvider):
             traffic_sample=True,
             data_source="sample",
             rain_chance=10,
-            dust_status="좋음"
+            dust_status="좋음",
+            # 확인되지 않은 값을 만들지 않기 위해 기온 범위는 비워 둔다.
+            temp_min=None,
+            temp_max=None,
         )

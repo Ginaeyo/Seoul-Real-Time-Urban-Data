@@ -142,6 +142,33 @@ def test_live_response_uses_nested_population_timestamp_and_preserves_zero(monke
     assert result.congestion == "여유"
 
 
+def test_live_response_parses_daily_temperature_range(monkeypatch):
+    from unittest.mock import Mock
+
+    response = Mock()
+    response.json.return_value = {
+        "RESULT": {"RESULT.CODE": "INFO-000"},
+        "CITYDATA": {
+            "LIVE_PPLTN_STTS": [{"AREA_CONGEST_LVL": "보통"}],
+            "WEATHER_STTS": [{"TEMP": "7.9", "MIN_TEMP": "1", "MAX_TEMP": "12.5"}],
+        },
+    }
+    monkeypatch.setattr("seoul_api.requests.get", Mock(return_value=response))
+    api = SeoulAPI(api_key="test-key", fallback_provider=SampleDataProvider())
+
+    result = api.get_data(Place("강남역"))
+    assert (result.temp_min, result.temp_max) == (1.0, 12.5)
+
+    # 값이 없거나, 숫자가 아니거나, 최저 > 최고이면 범위를 버린다.
+    for weather in ({"TEMP": "7"},
+                    {"TEMP": "7", "MIN_TEMP": "inf", "MAX_TEMP": "x"},
+                    {"TEMP": "7", "MIN_TEMP": "10", "MAX_TEMP": "3"}):
+        response.json.return_value["CITYDATA"]["WEATHER_STTS"] = [weather]
+        result = api.get_data(Place("강남역"))
+        assert (result.temp_min, result.temp_max) == (None, None)
+        assert result.weather == 7.0
+
+
 def test_injected_fallback_used_without_key_and_on_request_failure(monkeypatch):
     from data_provider import DataProvider
     import requests
