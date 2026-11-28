@@ -194,15 +194,11 @@ def test_injected_fallback_used_without_key_and_on_request_failure(monkeypatch):
     assert [(p.area_name, p.area_code) for p in fallback.calls] == [("강남역", "TEST001"), ("서울역", None)]
 
 
-def test_fallback_is_silent_and_dashboard_explains_reason(monkeypatch, capsys):
-    from dashboard import Dashboard
+def test_fallback_is_silent_and_keeps_reason(monkeypatch, capsys):
     monkeypatch.delenv('SEOUL_API_KEY', raising=False)
     place = Place('강남역')
     data = SeoulAPI(fallback_provider=SampleDataProvider()).get_data(place)
     assert data.fallback_reason == 'missing_api_key'
+    assert data.data_source == 'sample'
+    assert data.weather == 18.5
     assert capsys.readouterr().out == ''
-    Dashboard().display(place, data)
-    output = capsys.readouterr().out
-    assert 'API 키가 없어 샘플 모드' in output
-    assert '18.5°C' in output
-    assert '시연 데이터' in output

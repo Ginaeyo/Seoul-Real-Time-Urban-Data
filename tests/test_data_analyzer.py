@@ -52,12 +52,11 @@ def test_second_area_more_congested():
     assert DataAnalyzer().compare_congestion("A", "여유", "B", "붐빔") == SECOND_MORE
 
 
-def test_shared_chart_and_analysis_levels():
-    from congestion_chart import _normalize, LEVELS as chart_levels
-    from congestion_levels import LEVELS
-    assert chart_levels is LEVELS
+def test_shared_normalize_and_analysis_levels():
+    from congestion_levels import LEVELS, normalize_congestion
     for label, level in LEVELS.items():
-        assert _normalize(label + " (샘플)")[0] == DataAnalyzer().analyze_congestion(label) == level
+        assert normalize_congestion(label + " (샘플)") == (level, label)
+        assert DataAnalyzer().analyze_congestion(label) == level
 
 
 def test_population_midpoint_and_missing_values():

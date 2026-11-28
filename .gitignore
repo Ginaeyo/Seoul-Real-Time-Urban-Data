@@ -38,3 +38,6 @@ Thumbs.db
 # Build files
 build/
 dist/
+
+# 빌드 결과물 (python src/main.py)
+site/
