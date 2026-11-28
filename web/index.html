@@ -314,10 +314,7 @@
     if (r.source === "sample") return '<span class="badge sample">샘플</span>';
     if (r.source === "unavailable") return '<span class="badge sample">데이터 없음</span>';
     return "";
-  }
-  // 지역 목록 표에서도 실시간이 아닌 값에는 출처(저장된 값/샘플/데이터 없음)를 표시한다.
-  function tableBadge(r) { return badge(r); }
-  function fmtTemp(v) { return v == null ? "정보 없음" : (Math.round(v * 10) / 10).toFixed(1) + "°C"; }
+  }  function fmtTemp(v) { return v == null ? "정보 없음" : (Math.round(v * 10) / 10).toFixed(1) + "°C"; }
   function fmtPeople(v) { return v == null ? "정보 없음" : "약 " + v.toLocaleString("ko-KR") + "명"; }
   function fmtRain(v) { return v == null ? "정보 없음" : Math.round(v) + "%"; }
   function dustColor(d) { var i = DUST.indexOf(d); return i < 0 ? MUTED : CROWD_TEXT[i]; }
@@ -656,7 +653,7 @@
           return '<tr data-area="' + esc(r.area) + '"><td>' + esc(r.area) + "</td><td>" + lv + esc(r.congestion || "정보 없음") +
             "</td><td>" + (shown(r, r.traffic) ? tl + esc(r.traffic || "정보 없음") : '<span class="muted">-</span>') +
             "</td><td>" + cell(r.temp, fmtTemp(r.temp)) + "</td><td>" + cell(r.rain_chance, fmtRain(r.rain_chance)) +
-            "</td><td>" + cell(r.dust, dustLabel(r.dust)) + "</td><td>" + tableBadge(r) + "</td></tr>";
+            "</td><td>" + cell(r.dust, dustLabel(r.dust)) + "</td><td>" + badge(r) + "</td></tr>";
         }).join("") + "</tbody></table>";
     }
     q.addEventListener("input", draw); sort.addEventListener("change", draw);

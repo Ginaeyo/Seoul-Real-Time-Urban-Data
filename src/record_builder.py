@@ -61,12 +61,9 @@ class RecordBuilder:
         if counts[API] == total:
             return None
         if counts[SAMPLE] == total:
-            return "실시간 데이터를 받지 못해 시연용 샘플 데이터로 표시합니다."
+            return "현재 데이터를 불러오는 데 실패했습니다. 기존 저장된 샘플 데이터로 비교합니다."
         parts = [f"{label} {counts[source]}곳" for source, label in
                  ((SAVED, "직전 저장값"), (SAMPLE, "샘플"), (UNAVAILABLE, "정보 없음")) if counts[source]]
-        others = total - counts[API] - counts[SAVED] - counts[SAMPLE] - counts[UNAVAILABLE]
-        if others:
-            parts.append(f"기타 {others}곳")
         return "실시간 데이터를 받지 못한 지역이 있습니다: " +", ".join(parts) + "."
 
     @staticmethod

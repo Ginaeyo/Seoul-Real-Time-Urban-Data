@@ -1,7 +1,7 @@
 """혼잡도를 분석하고 표현 형식과 독립적인 결과를 반환합니다."""
 import math
 from congestion_levels import (
-    COMPARABLE_SOURCES, MIXED_SOURCES, normalize_congestion, normalize_traffic,
+    MIXED_SOURCES, normalize_congestion, normalize_traffic,
     FIRST_MORE, SECOND_MORE, EQUAL, UNKNOWN,
 )
 
@@ -35,27 +35,18 @@ class DataAnalyzer:
             return (low + high) // 2
         return None
 
-    def source_status(self, first_data, second_data):
-        """두 데이터의 출처를 비교할 수 있으면 None, 아니면 UNKNOWN 또는 MIXED_SOURCES를 반환합니다."""
-        first_group = COMPARABLE_SOURCES.get(first_data.data_source)
-        second_group = COMPARABLE_SOURCES.get(second_data.data_source)
-        if first_group is None or second_group is None:
-            return UNKNOWN
-        if first_group != second_group:
-            return MIXED_SOURCES
-        return None
-
     def compare_urban_data(self, first_data, second_data):
-        """출처 그룹이 같을 때만 혼잡도를 비교합니다."""
-        status = self.source_status(first_data, second_data)
-        if status is not None:
-            return status
+        """출처가 일치하는 경우에만 혼잡도를 비교합니다."""
+        if first_data.data_source != second_data.data_source:
+            return MIXED_SOURCES
+        if first_data.data_source not in ("api", "sample"):
+            return UNKNOWN
         return self.compare_congestion(first_data.area_name, first_data.congestion,
                                        second_data.area_name, second_data.congestion)
 
     def calculate_average_temperature(self, first_data, second_data):
-        """출처 그룹이 같은 유효한 숫자형 기온 두 개의 산술평균을 반환합니다."""
-        if self.source_status(first_data, second_data) is not None:
+        """동일한 출처의 유효한 숫자형 기온 두 개의 산술평균을 반환합니다."""
+        if first_data.data_source != second_data.data_source or first_data.data_source not in ("api", "sample"):
             return None
         temps = (first_data.weather, second_data.weather)
         if not all(type(t) in (int, float) and math.isfinite(t) for t in temps):
