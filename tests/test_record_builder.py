@@ -70,7 +70,7 @@ def test_notice_by_source_mix():
 
     assert b.notice([rec("api"), rec("api")]) is None
     assert b.notice([]) == "표시할 지역 데이터가 없습니다."
-    assert b.notice([rec("sample")] * 3) == "실시간 데이터를 받지 못해 시연용 샘플 데이터로 표시합니다."
+    assert b.notice([rec("sample")] * 3) == "현재 데이터를 불러오는 데 실패했습니다. 기존 저장된 샘플 데이터로 비교합니다."
     assert b.notice([rec("api"), rec("saved"), rec("saved"), rec("unavailable")]) == \
         "실시간 데이터를 받지 못한 지역이 있습니다: 직전 저장값 2곳, 정보 없음 1곳."
 
