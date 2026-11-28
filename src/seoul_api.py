@@ -96,6 +96,18 @@ class SeoulAPI(DataProvider):
             if temp_min is not None and temp_max is not None and temp_min > temp_max:
                 temp_min = temp_max = None
             forecast = weather_data.get("FCST24HOURS")
+            forecasts = forecast if isinstance(forecast, list) else [forecast]
+            if temp_min is None or temp_max is None:
+                today = "".join(ch for ch in str(weather_data.get("WEATHER_TIME") or "") if ch.isdigit())[:8]
+                temps = [weather] if weather is not None else []
+                if len(today) == 8:
+                    for item in forecasts:
+                        if isinstance(item, dict) and str(item.get("FCST_DT") or "")[:8] == today:
+                            value = self._finite_float(item.get("TEMP"))
+                            if value is not None:
+                                temps.append(value)
+                if len(temps) >= 2:
+                    temp_min, temp_max = min(temps), max(temps)
             if isinstance(forecast, list):
                 forecast = forecast[0] if forecast else None
             rain_chance = None

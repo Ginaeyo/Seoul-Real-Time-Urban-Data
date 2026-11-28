@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>서울 실시간 도시데이터 대시보드</title>
+<style>
+  :root {
+    --primary: #00bcd4; --bg: #fafafa; --card: #fff; --text: #212121;
+    --muted: #757575; --accent: #e91e63; --lv3: #c62828;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 Roboto, "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  svg text { font-family: inherit; }
+  .navbar { position: fixed; inset: 0 0 auto 0; height: 60px; z-index: 5;
+            display: flex; align-items: center; gap: 18px; padding: 0 20px;
+            background: var(--primary); color: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.25); }
+  .navbar h1 { margin: 0; font-size: 20px; font-weight: 500; flex: 1; white-space: nowrap;
+               overflow: hidden; text-overflow: ellipsis; }
+  .navbar .meta { font-size: 13px; opacity: .92; white-space: nowrap; }
+  .badge { background: #fff; color: #00838f; border-radius: 10px; padding: 2px 9px;
+           font-size: 12px; font-weight: 600; }
+  .icon { width: 24px; height: 24px; fill: currentColor; flex: none; }
+  .sidebar { position: fixed; top: 60px; bottom: 0; left: 0; width: 64px; background: #fff;
+             border-right: 1px solid #eee; display: flex; flex-direction: column;
+             align-items: center; padding-top: 14px; gap: 14px; }
+  .sidebar a { color: #9e9e9e; display: flex; }
+  .sidebar a.active { color: var(--primary); }
+  main { margin: 60px 0 0 64px; padding: 16px 20px 28px; }
+  .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 28px; padding: 4px 4px 14px; }
+  .filter label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+  .filter select { border: 0; border-bottom: 1px solid #bdbdbd; background: transparent;
+                   font: inherit; padding: 4px 22px 4px 0; min-width: 130px; cursor: pointer; }
+  .filter select:focus { outline: none; border-bottom-color: var(--primary); }
+  .actions { margin-left: auto; display: flex; gap: 16px; }
+  .actions a, .actions button { color: #616161; background: none; border: 0; padding: 0;
+                                cursor: pointer; display: flex; }
+  .actions a:hover, .actions button:hover { color: var(--primary); }
+  .notice { background: #e0f7fa; border-left: 4px solid var(--primary); padding: 10px 14px;
+            margin: 0 4px 14px; border-radius: 2px; }
+  .notice-error { background: #ffebee; border-left-color: var(--lv3); }
+  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
+  .card { background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.2), 0 1px 1px rgba(0,0,0,.12);
+          border-radius: 2px; padding: 12px 14px; min-width: 0; }
+  .card h2 { margin: 0 0 6px; font-size: 15px; font-weight: 400; color: var(--muted);
+             display: flex; align-items: center; gap: 6px; }
+  .info { width: 15px; height: 15px; border-radius: 50%; background: #757575; color: #fff;
+          font-size: 11px; font-weight: 700; display: inline-flex; align-items: center;
+          justify-content: center; cursor: help; font-style: normal; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; }
+  .span-3 { grid-column: span 3; } .span-5 { grid-column: span 5; }
+  .span-6 { grid-column: span 6; } .span-7 { grid-column: span 7; }
+  .chart { width: 100%; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center;
+            font-size: 13px; color: #424242; margin-top: 4px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; }
+  .scores { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 10px; padding: 6px 2px; }
+  .score .num { font-size: 24px; font-weight: 500; display: flex; align-items: center; gap: 6px;
+                white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .score .num .icon { width: 22px; height: 22px; }
+  .score .lbl { font-size: 14px; }
+  .score .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #424242;
+            cursor: pointer; user-select: none; }
+  .toggle .track { width: 34px; height: 14px; border-radius: 7px; background: #f8bbd0;
+                   position: relative; transition: background .2s; }
+  .toggle .knob { position: absolute; top: -3px; left: 14px; width: 20px; height: 20px;
+                  border-radius: 50%; background: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.4);
+                  transition: left .2s, background .2s; }
+  .toggle.off .track { background: #bdbdbd; } .toggle.off .knob { left: 0; background: #f5f5f5; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #eee; vertical-align: middle; }
+  th { font-weight: 500; color: var(--muted); font-size: 13px; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .empty { color: var(--muted); text-align: center; padding: 50px 10px; }
+  .tip { position: fixed; pointer-events: none; background: rgba(33,33,33,.92); color: #fff;
+         padding: 6px 9px; border-radius: 3px; font-size: 12px; display: none; z-index: 10;
+         white-space: nowrap; }
+  footer { color: var(--muted); font-size: 12px; margin: 18px 4px 0; }
+  @media (max-width: 1200px) {
+    .span-3, .span-5 { grid-column: span 6; } .span-6, .span-7 { grid-column: span 12; }
+  }
+  @media (max-width: 700px) {
+    .sidebar { display: none; } main { margin-left: 0; padding: 12px; }
+    .grid > * { grid-column: span 12 !important; } .navbar .meta { display: none; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></symbol>
+  <symbol id="i-dash" viewBox="0 0 24 24"><path d="M3 13h8V3H3zm0 8h8v-6H3zm10 0h8V11h-8zm0-18v6h8V3z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0012 4a8 8 0 108 8h-2a6 6 0 11-1.76-4.24L13 11h7V4z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7zm-14 9v2h14v-2z"/></symbol>
+  <symbol id="i-place" viewBox="0 0 24 24"><path d="M12 2a7 7 0 00-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 00-7-7zm0 9.5A2.5 2.5 0 1112 6a2.5 2.5 0 010 5.5z"/></symbol>
+  <symbol id="i-people" viewBox="0 0 24 24"><path d="M16 11a3 3 0 100-6 3 3 0 000 6zm-8 0a3 3 0 100-6 3 3 0 000 6zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05A4.2 4.2 0 0117 16.5V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></symbol>
+  <symbol id="i-temp" viewBox="0 0 24 24"><path d="M15 13V5a3 3 0 00-6 0v8a5 5 0 106 0zm-3-9a1 1 0 011 1v3h-2V5a1 1 0 011-1z"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M1 21h22L12 2zm12-3h-2v-2h2zm0-4h-2v-4h2z"/></symbol>
+</svg>
+
+<header class="navbar">
+  <svg class="icon"><use href="#i-menu"/></svg>
+  <h1>서울 실시간 도시데이터 대시보드</h1>
+  <span id="sample-badge" class="badge" hidden>샘플 데이터</span>
+  <span class="meta">갱신 2026-11-28T18:30:00+09:00</span>
+</header>
+
+<nav class="sidebar">
+  <a class="active" href="#" title="대시보드"><svg class="icon"><use href="#i-dash"/></svg></a>
+  <a href="#about" title="데이터 안내"><svg class="icon"><use href="#i-info"/></svg></a>
+</nav>
+
+<main>
+  <div class="filters">
+    <div class="filter">
+      <label for="f-area">지역</label>
+      <select id="f-area"></select>
+    </div>
+    <div class="filter">
+      <label for="f-level">혼잡도</label>
+      <select id="f-level">
+        <option value="">전체 단계</option>
+        <option value="0">여유</option><option value="1">보통</option>
+        <option value="2">약간 붐빔</option><option value="3">붐빔</option>
+      </select>
+    </div>
+    <div class="actions">
+      <button type="button" id="btn-refresh" title="새로고침"><svg class="icon"><use href="#i-refresh"/></svg></button>
+      <a id="btn-download" href="data.json" download title="데이터 내려받기(JSON)"><svg class="icon"><use href="#i-download"/></svg></a>
+      <a href="#about" title="데이터 안내"><svg class="icon"><use href="#i-info"/></svg></a>
+    </div>
+  </div>
+
+  
+
+  <div class="grid">
+    <section class="card span-6">
+      <div class="card-head">
+        <h2>지역별 추이 <i class="info" title="갱신될 때마다 쌓인 기록입니다.">i</i></h2>
+        <div class="toggle" id="trend-toggle" title="혼잡도 / 기온 전환">
+          <span class="track"><span class="knob"></span></span><span id="trend-label">혼잡도</span>
+        </div>
+      </div>
+      <div id="trend"></div>
+    </section>
+
+    <section class="card span-3">
+      <h2>혼잡도 분포 <i class="info" title="단계별 지역 수">i</i></h2>
+      <div id="donut"></div>
+    </section>
+
+    <section class="card span-3">
+      <h2>요약 <i class="info" title="필터가 적용된 지역 기준">i</i></h2>
+      <div class="scores" id="scores"></div>
+    </section>
+
+    <section class="card span-5">
+      <h2>지역별 혼잡도 <i class="info" title="여유 → 붐빔 4단계">i</i></h2>
+      <div id="bars"></div>
+    </section>
+
+    <section class="card span-7">
+      <h2>지역 상세 <i class="info" title="SeoulAPI 결과와 DataAnalyzer 분석">i</i></h2>
+      <div id="table"></div>
+    </section>
+  </div>
+
+  <footer id="about">
+    출처: 서울 열린데이터광장 「서울시 실시간 도시데이터」. 혼잡도는 AREA_CONGEST_LVL, 기온은 WEATHER_STTS.TEMP 값입니다.
+    API 키가 없거나 요청에 실패하면 샘플 값이 표시됩니다.
+  </footer>
+</main>
+
+<div class="tip" id="tip"></div>
+<script id="dash-data" type="application/json">{"mode": "site", "generated_at": "2026-11-28T18:30:00+09:00", "areas": [{"area": "강남역", "congestion": "붐빔", "level": 3, "weather": "11.3°C", "temp": 11.3, "analysis": "현재 매우 혼잡합니다.", "sample": false}, {"area": "홍대입구", "congestion": "붐빔", "level": 3, "weather": "12.0°C", "temp": 12.0, "analysis": "현재 매우 혼잡합니다.", "sample": false}, {"area": "잠실", "congestion": "보통", "level": 1, "weather": "12.7°C", "temp": 12.7, "analysis": "현재 보통 수준입니다.", "sample": false}, {"area": "명동", "congestion": "붐빔", "level": 3, "weather": "13.4°C", "temp": 13.4, "analysis": "현재 매우 혼잡합니다.", "sample": false}, {"area": "서울역", "congestion": "붐빔", "level": 3, "weather": "14.1°C", "temp": 14.1, "analysis": "현재 매우 혼잡합니다.", "sample": false}], "history": [{"t": "2026-11-28T13:00:00+09:00", "values": {"강남역": {"level": 3, "temp": 8.0}, "홍대입구": {"level": 2, "temp": 8.7}, "잠실": {"level": 3, "temp": 9.4}, "명동": {"level": 2, "temp": 10.1}, "서울역": {"level": 0, "temp": 10.8}}}, {"t": "2026-11-28T13:30:00+09:00", "values": {"강남역": {"level": 1, "temp": 8.3}, "홍대입구": {"level": 1, "temp": 9.0}, "잠실": {"level": 3, "temp": 9.7}, "명동": {"level": 0, "temp": 10.4}, "서울역": {"level": 3, "temp": 11.1}}}, {"t": "2026-11-28T14:00:00+09:00", "values": {"강남역": {"level": 1, "temp": 8.6}, "홍대입구": {"level": 0, "temp": 9.3}, "잠실": {"level": 2, "temp": 10.0}, "명동": {"level": 3, "temp": 10.7}, "서울역": {"level": 1, "temp": 11.4}}}, {"t": "2026-11-28T14:30:00+09:00", "values": {"강남역": {"level": 0, "temp": 8.9}, "홍대입구": {"level": 1, "temp": 9.6}, "잠실": {"level": 0, "temp": 10.3}, "명동": {"level": 0, "temp": 11.0}, "서울역": {"level": 2, "temp": 11.7}}}, {"t": "2026-11-28T15:00:00+09:00", "values": {"강남역": {"level": 2, "temp": 9.2}, "홍대입구": {"level": 2, "temp": 9.9}, "잠실": {"level": 3, "temp": 10.6}, "명동": {"level": 1, "temp": 11.3}, "서울역": {"level": 0, "temp": 12.0}}}, {"t": "2026-11-28T15:30:00+09:00", "values": {"강남역": {"level": 0, "temp": 9.5}, "홍대입구": {"level": 3, "temp": 10.2}, "잠실": {"level": 2, "temp": 10.9}, "명동": {"level": 1, "temp": 11.6}, "서울역": {"level": 1, "temp": 12.3}}}, {"t": "2026-11-28T16:00:00+09:00", "values": {"강남역": {"level": 3, "temp": 9.8}, "홍대입구": {"level": 2, "temp": 10.5}, "잠실": {"level": 1, "temp": 11.2}, "명동": {"level": 0, "temp": 11.9}, "서울역": {"level": 1, "temp": 12.6}}}, {"t": "2026-11-28T16:30:00+09:00", "values": {"강남역": {"level": 3, "temp": 10.1}, "홍대입구": {"level": 2, "temp": 10.8}, "잠실": {"level": 0, "temp": 11.5}, "명동": {"level": 0, "temp": 12.2}, "서울역": {"level": 2, "temp": 12.9}}}, {"t": "2026-11-28T17:00:00+09:00", "values": {"강남역": {"level": 2, "temp": 10.4}, "홍대입구": {"level": 0, "temp": 11.1}, "잠실": {"level": 1, "temp": 11.8}, "명동": {"level": 1, "temp": 12.5}, "서울역": {"level": 3, "temp": 13.2}}}, {"t": "2026-11-28T17:30:00+09:00", "values": {"강남역": {"level": 3, "temp": 10.7}, "홍대입구": {"level": 0, "temp": 11.4}, "잠실": {"level": 2, "temp": 12.1}, "명동": {"level": 3, "temp": 12.8}, "서울역": {"level": 3, "temp": 13.5}}}, {"t": "2026-11-28T18:00:00+09:00", "values": {"강남역": {"level": 2, "temp": 11.0}, "홍대입구": {"level": 0, "temp": 11.7}, "잠실": {"level": 0, "temp": 12.4}, "명동": {"level": 1, "temp": 13.1}, "서울역": {"level": 2, "temp": 13.8}}}, {"t": "2026-11-28T18:30:00+09:00", "values": {"강남역": {"level": 3, "temp": 11.3}, "홍대입구": {"level": 3, "temp": 12.0}, "잠실": {"level": 1, "temp": 12.7}, "명동": {"level": 3, "temp": 13.4}, "서울역": {"level": 3, "temp": 14.1}}}], "sample": false, "area_names": ["강남역", "홍대입구", "잠실", "명동", "서울역"], "selected": null, "error": null}</script>
+<script>
+(function () {
+  "use strict";
+  var DATA = JSON.parse(document.getElementById("dash-data").textContent);
+  var LEVELS = ["여유", "보통", "약간 붐빔", "붐빔"];
+  var LV_COLORS = ["#2e7d32", "#f9a825", "#ef6c00", "#c62828"];
+  var NONE_COLOR = "#9e9e9e";
+  // ibex-dashboard ThemeColors (Material 800)
+  var THEME = ["#ad1457", "#6a1b9a", "#00838f", "#c62828", "#1565c0",
+               "#0277bd", "#4527a0", "#9e9d24", "#00695c"];
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var state = { area: DATA.mode === "web" ? (DATA.selected || "") : "", level: "", trend: "level" };
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function lvColor(l) { return l == null ? NONE_COLOR : LV_COLORS[l]; }
+  function areaColor(name) {
+    var i = DATA.area_names.indexOf(name);
+    return THEME[(i < 0 ? 0 : i) % THEME.length];
+  }
+  function el(tag, attrs, parent) {
+    var n = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function text(parent, x, y, s, attrs) {
+    var base = { x: x, y: y, "font-size": 12, fill: "#616161" };
+    for (var k in (attrs || {})) base[k] = attrs[k];
+    var t = el("text", base, parent);
+    t.textContent = s;
+    return t;
+  }
+  var tip = document.getElementById("tip");
+  function hover(node, content) {
+    node.addEventListener("mousemove", function (e) {
+      tip.innerHTML = content; tip.style.display = "block";
+      tip.style.left = (e.clientX + 12) + "px"; tip.style.top = (e.clientY + 12) + "px";
+    });
+    node.addEventListener("mouseleave", function () { tip.style.display = "none"; });
+  }
+  function fmtTime(t) {
+    var m = /T(\d\d:\d\d)/.exec(t || "");
+    return m ? m[1] : (t || "");
+  }
+  function fmtTemp(v) { return v == null ? "정보 없음" : (Math.round(v * 10) / 10) + "°C"; }
+  function empty(box, msg) { box.innerHTML = '<div class="empty">' + msg + "</div>"; }
+
+  function filtered() {
+    return DATA.areas.filter(function (r) {
+      if (DATA.mode === "site" && state.area && r.area !== state.area) return false;
+      if (state.level !== "" && String(r.level) !== state.level) return false;
+      return true;
+    });
+  }
+
+  // ---------- 필터 ----------
+  var fArea = document.getElementById("f-area");
+  var fLevel = document.getElementById("f-level");
+  if (DATA.mode === "site") fArea.add(new Option("전체 지역", ""));
+  DATA.area_names.forEach(function (n) { fArea.add(new Option(n, n)); });
+  fArea.value = state.area;
+  fArea.addEventListener("change", function () {
+    if (DATA.mode === "web") {
+      location.href = "?area=" + encodeURIComponent(fArea.value);
+    } else { state.area = fArea.value; render(); }
+  });
+  fLevel.addEventListener("change", function () { state.level = fLevel.value; render(); });
+  document.getElementById("btn-refresh").addEventListener("click", function () { location.reload(); });
+  var dl = document.getElementById("btn-download");
+  if (DATA.mode === "web") dl.href = "/api/data?area=" + encodeURIComponent(DATA.selected || "");
+  if (DATA.sample) document.getElementById("sample-badge").hidden = false;
+
+  var toggle = document.getElementById("trend-toggle");
+  toggle.addEventListener("click", function () {
+    state.trend = state.trend === "level" ? "temp" : "level";
+    toggle.classList.toggle("off", state.trend === "temp");
+    document.getElementById("trend-label").textContent = state.trend === "level" ? "혼잡도" : "기온";
+    renderTrend(filtered());
+  });
+
+  // ---------- 요약 (Scorecard) ----------
+  function renderScores(rows) {
+    var busy = rows.filter(function (r) { return r.level != null && r.level >= 2; }).length;
+    var temps = rows.map(function (r) { return r.temp; }).filter(function (v) { return v != null; });
+    var avg = temps.length ? temps.reduce(function (a, b) { return a + b; }, 0) / temps.length : null;
+    var top = rows.filter(function (r) { return r.level != null; })
+                  .sort(function (a, b) { return b.level - a.level; })[0];
+    var cards = [
+      { icon: "i-place", color: "#00838f", num: rows.length, lbl: "조회 지역", sub: "전체 " + DATA.areas.length + "곳" },
+      { icon: "i-warn", color: "#c62828", num: busy, lbl: "혼잡 지역", sub: "약간 붐빔 이상" },
+      { icon: "i-temp", color: "#1565c0", num: avg == null ? "-" : fmtTemp(avg), lbl: "평균 기온",
+        sub: temps.length + "곳 기준" },
+      { icon: "i-people", color: top ? lvColor(top.level) : NONE_COLOR, num: top ? esc(top.area) : "-",
+        lbl: "가장 혼잡", sub: top ? esc(top.congestion) : "정보 없음" }
+    ];
+    document.getElementById("scores").innerHTML = cards.map(function (c) {
+      return '<div class="score"><div class="num" style="color:' + c.color + '">' +
+        '<svg class="icon"><use href="#' + c.icon + '"/></svg>' + c.num + '</div>' +
+        '<div class="lbl" style="color:' + c.color + '">' + c.lbl + '</div>' +
+        '<div class="sub">' + c.sub + '</div></div>';
+    }).join("");
+  }
+
+  // ---------- 도넛 (Pie) ----------
+  function renderDonut(rows) {
+    var box = document.getElementById("donut");
+    box.innerHTML = "";
+    var counts = [0, 0, 0, 0], none = 0;
+    rows.forEach(function (r) { if (r.level == null) none++; else counts[r.level]++; });
+    var segs = counts.map(function (c, i) { return { name: LEVELS[i], value: c, color: LV_COLORS[i] }; });
+    if (none) segs.push({ name: "정보 없음", value: none, color: NONE_COLOR });
+    var total = rows.length;
+    if (!total) { empty(box, "표시할 지역이 없습니다."); return; }
+
+    var W = 260, H = 210, cx = W / 2, cy = H / 2, R = 92, r = 56;
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, "class": "chart" }, box);
+    var center = el("g", {}, svg);
+    function setCenter(s) {
+      while (center.firstChild) center.removeChild(center.firstChild);
+      text(center, cx, cy - 10, s.name, { "text-anchor": "middle", "font-size": 14, fill: s.color, "font-weight": 600 });
+      text(center, cx, cy + 10, s.value + "개 지역", { "text-anchor": "middle", "font-size": 13, fill: s.color });
+      text(center, cx, cy + 28, "(" + Math.round(s.value / total * 100) + "%)", { "text-anchor": "middle" });
+    }
+    var start = -Math.PI / 2, biggest = null;
+    function pt(rad, a) { return (cx + rad * Math.cos(a)) + "," + (cy + rad * Math.sin(a)); }
+    segs.forEach(function (s) {
+      if (!s.value) return;
+      if (!biggest || s.value > biggest.value) biggest = s;
+      var ang = s.value / total * Math.PI * 2, node;
+      if (s.value === total) {
+        node = el("circle", { cx: cx, cy: cy, r: (R + r) / 2, fill: "none", stroke: s.color, "stroke-width": R - r }, svg);
+      } else {
+        var e = start + ang, large = ang > Math.PI ? 1 : 0;
+        node = el("path", { d: "M" + pt(R, start) + "A" + R + "," + R + " 0 " + large + " 1 " + pt(R, e) +
+          "L" + pt(r, e) + "A" + r + "," + r + " 0 " + large + " 0 " + pt(r, start) + "Z",
+          fill: s.color, stroke: "#fff", "stroke-width": 1 }, svg);
+      }
+      node.style.cursor = "pointer";
+      node.addEventListener("mouseenter", function () { setCenter(s); });
+      start += ang;
+    });
+    setCenter(biggest);
+    var lg = document.createElement("div");
+    lg.className = "legend";
+    lg.innerHTML = segs.map(function (s) {
+      return '<span><i style="background:' + s.color + '"></i>' + s.name + " " + s.value + "</span>";
+    }).join("");
+    box.appendChild(lg);
+  }
+
+  // ---------- 막대 (Bar) ----------
+  function renderBars(rows) {
+    var box = document.getElementById("bars");
+    box.innerHTML = "";
+    if (!rows.length) { empty(box, "표시할 지역이 없습니다."); return; }
+    var W = 520, H = 260, L = 78, Rm = 12, T = 14, B = 34;
+    var pw = W - L - Rm, ph = H - T - B;
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, "class": "chart" }, box);
+    for (var i = 0; i <= 4; i++) {
+      var y = T + ph - ph * i / 4;
+      el("line", { x1: L, x2: W - Rm, y1: y, y2: y, stroke: i ? "#e0e0e0" : "#9e9e9e",
+                   "stroke-dasharray": i ? "3 3" : "none" }, svg);
+      if (i) text(svg, L - 8, y + 4, LEVELS[i - 1], { "text-anchor": "end" });
+    }
+    var bw = pw / rows.length;
+    rows.forEach(function (r, i) {
+      var v = r.level == null ? 0 : r.level + 1;
+      var h = ph * v / 4, w = Math.min(bw * 0.64, 90), x = L + i * bw + (bw - w) / 2;
+      var rect = el("rect", { x: x, y: T + ph - h, width: w, height: h, fill: lvColor(r.level) }, svg);
+      if (r.level == null) text(svg, x + w / 2, T + ph - 6, "정보 없음", { "text-anchor": "middle", "font-size": 11 });
+      hover(rect, "<b>" + esc(r.area) + "</b><br>" + esc(r.congestion));
+      text(svg, L + i * bw + bw / 2, H - 12, r.area, { "text-anchor": "middle", "font-size": 13, fill: "#424242" });
+    });
+  }
+
+  // ---------- 추이 (Timeline) ----------
+  function renderTrend(rows) {
+    var box = document.getElementById("trend");
+    box.innerHTML = "";
+    var hist = DATA.history || [];
+    if (hist.length < 2) {
+      empty(box, "기록이 2회 이상 쌓이면 추이가 표시됩니다." +
+        (DATA.mode === "web" ? "<br>(웹 서버 모드에서는 현재 값만 보여 줍니다)" : ""));
+      return;
+    }
+    var key = state.trend, names = rows.map(function (r) { return r.area; });
+    function val(h, n) { return h.values && h.values[n] ? h.values[n][key] : null; }
+    var vals = [];
+    hist.forEach(function (h) { names.forEach(function (n) { var v = val(h, n); if (v != null) vals.push(v); }); });
+    if (!vals.length) { empty(box, "선택한 지역의 기록이 없습니다."); return; }
+    var lo, hi;
+    if (key === "level") { lo = 0; hi = 3; }
+    else { lo = Math.floor(Math.min.apply(null, vals) - 1); hi = Math.ceil(Math.max.apply(null, vals) + 1); }
+    var W = 620, H = 260, L = key === "level" ? 70 : 44, Rm = 14, T = 14, B = 30;
+    var pw = W - L - Rm, ph = H - T - B;
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, "class": "chart" }, box);
+    function X(i) { return L + pw * i / (hist.length - 1); }
+    function Y(v) { return T + ph - ph * (v - lo) / (hi - lo || 1); }
+    var ticks = key === "level" ? [0, 1, 2, 3] : [0, 1, 2, 3, 4].map(function (k) { return lo + (hi - lo) * k / 4; });
+    ticks.forEach(function (v) {
+      el("line", { x1: L, x2: W - Rm, y1: Y(v), y2: Y(v), stroke: "#e0e0e0", "stroke-dasharray": "3 3" }, svg);
+      text(svg, L - 8, Y(v) + 4, key === "level" ? LEVELS[v] : Math.round(v * 10) / 10 + "°", { "text-anchor": "end" });
+    });
+    var step = Math.max(1, Math.ceil(hist.length / 8));
+    hist.forEach(function (h, i) {
+      if (i % step === 0 || i === hist.length - 1)
+        text(svg, X(i), H - 8, fmtTime(h.t), { "text-anchor": "middle" });
+    });
+    names.forEach(function (n) {
+      var color = areaColor(n), d = "", pen = false;
+      hist.forEach(function (h, i) {
+        var v = val(h, n);
+        if (v == null) { pen = false; return; }
+        d += (pen ? "L" : "M") + X(i) + "," + Y(v); pen = true;
+      });
+      if (d) el("path", { d: d, fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+      hist.forEach(function (h, i) {
+        var v = val(h, n);
+        if (v == null) return;
+        var c = el("circle", { cx: X(i), cy: Y(v), r: 3, fill: "#fff", stroke: color, "stroke-width": 2 }, svg);
+        hover(c, "<b>" + esc(n) + "</b> " + fmtTime(h.t) + "<br>" + (key === "level" ? LEVELS[v] : fmtTemp(v)));
+      });
+    });
+    var lg = document.createElement("div");
+    lg.className = "legend";
+    lg.innerHTML = names.map(function (n) {
+      return '<span><i style="background:' + areaColor(n) + ';border-radius:50%"></i>' + esc(n) + "</span>";
+    }).join("");
+    box.appendChild(lg);
+  }
+
+  // ---------- 표 (Table) ----------
+  function renderTable(rows) {
+    var box = document.getElementById("table");
+    if (!rows.length) { empty(box, "표시할 지역이 없습니다."); return; }
+    box.innerHTML = "<table><thead><tr><th>지역</th><th>혼잡도</th><th>기온</th><th>분석</th></tr></thead><tbody>" +
+      rows.map(function (r) {
+        return "<tr><td>" + esc(r.area) + "</td>" +
+          '<td><span class="chip"><span class="dot" style="background:' + lvColor(r.level) + '"></span>' +
+          esc(r.congestion) + "</span></td>" +
+          '<td class="num">' + esc(r.temp == null ? r.weather : fmtTemp(r.temp)) + "</td>" +
+          "<td>" + esc(r.analysis) + "</td></tr>";
+      }).join("") + "</tbody></table>";
+  }
+
+  function render() {
+    var rows = filtered();
+    renderScores(rows);
+    renderDonut(rows);
+    renderBars(rows);
+    renderTrend(rows);
+    renderTable(rows);
+  }
+  render();
+})();
+</script>
+</body>
+</html>
