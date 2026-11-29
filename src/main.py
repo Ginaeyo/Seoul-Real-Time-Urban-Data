@@ -11,6 +11,7 @@ import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Callable, Protocol
 
 from area_manager import AreaManager
 from data_analyzer import DataAnalyzer
@@ -20,6 +21,8 @@ from json_renderer import JsonDataRenderer
 from record_builder import RecordBuilder
 from sample_data_provider import SampleDataProvider
 from saved_data_provider import SavedDataProvider
+from dashboard_snapshot import DashboardSnapshot
+from place import Place
 from seoul_api import SeoulAPI
 from unavailable_data_provider import UnavailableDataProvider
 
@@ -27,8 +30,25 @@ ROOT = Path(__file__).resolve().parents[1]
 SEOUL_TZ = timezone(timedelta(hours=9), "KST")  # 한국은 서머타임이 없어 고정 오프셋을 쓴다.
 
 
+class AreaSource(Protocol):
+    """MainApp이 지역 목록에서 필요로 하는 기능만 정의한다(인터페이스 분리)."""
+
+    def get_areas(self) -> list[Place]: ...
+
+
+class SnapshotBuilder(Protocol):
+    """MainApp이 record 변환에서 필요로 하는 기능만 정의한다."""
+
+    def build(self, place: Place, urban_data) -> dict: ...
+
+    def build_snapshot(self, records: list, generated_at: str) -> DashboardSnapshot: ...
+
+
 class MainApp:
-    def __init__(self, provider: DataProvider, *, area_manager, record_builder, renderers, clock):
+    """실행 흐름만 조정한다. 구체 클래스가 아닌 추상(DataProvider, DashboardRenderer 등)에 의존한다."""
+
+    def __init__(self, provider: DataProvider, *, area_manager: AreaSource,
+                 record_builder: SnapshotBuilder, renderers, clock: Callable[[], datetime]):
         self.provider = provider
         self.area_manager = area_manager
         self.record_builder = record_builder
