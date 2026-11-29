@@ -10,7 +10,10 @@ from collections import Counter
 from congestion_levels import API, SAVED, SAMPLE, UNAVAILABLE, normalize_congestion, normalize_traffic
 from dashboard_snapshot import DashboardSnapshot
 
-DUST_LABELS = {"좋음": "좋음", "보통": "보통", "나쁨": "나쁨", "매우나쁨": "매우나쁨", "매우 나쁨": "매우나쁨"}
+DUST_LABELS = {
+    "좋음": "좋음", "보통": "보통", "약간 나쁨": "약간 나쁨", "약간나쁨": "약간 나쁨",
+    "나쁨": "나쁨", "매우나쁨": "매우나쁨", "매우 나쁨": "매우나쁨",
+}
 
 
 class RecordBuilder:
@@ -42,8 +45,9 @@ class RecordBuilder:
             "temp_min": self._number(urban_data.temp_min),
             "temp_max": self._number(urban_data.temp_max),
             "rain_chance": self._number(urban_data.rain_chance),
-            "dust": DUST_LABELS.get(urban_data.dust_status),
+            "dust": self._dust_label(urban_data.dust_status),
             "updated_at": str(urban_data.updated_at) if urban_data.updated_at else None,
+            "weather_updated_at": (str(urban_data.weather_updated_at) if urban_data.weather_updated_at else None),
             "analysis": self.ANALYSIS_MESSAGES.get(level),
         }
 
@@ -65,6 +69,19 @@ class RecordBuilder:
         parts = [f"{label} {counts[source]}곳" for source, label in
                  ((SAVED, "직전 저장값"), (SAMPLE, "샘플"), (UNAVAILABLE, "정보 없음")) if counts[source]]
         return "실시간 데이터를 받지 못한 지역이 있습니다: " +", ".join(parts) + "."
+
+    @staticmethod
+    def _dust_label(value):
+        """원본 API의 PM10 지표를 표시용으로 정규화하되 유효 값을 버리지 않습니다."""
+        if not isinstance(value, str):
+            return None
+        raw = value.strip()
+        if raw in ("", "-", "정보없음", "정보 없음", "null", "None"):
+            return None
+        # 원본 문자에 의미 있는 글자가 없으면 유효한 상태값으로 취급하지 않는다.
+        if not any(ch.isalpha() for ch in raw):
+            return None
+        return DUST_LABELS.get(raw, raw)
 
     @staticmethod
     def _number(value):

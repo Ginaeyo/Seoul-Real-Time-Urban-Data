@@ -13,7 +13,7 @@ class SeoulAPI(DataProvider):
 
 
     def __init__(self, api_key=None, *, fallback_provider: DataProvider):
-        self.api_key = (api_key or os.getenv("SEOUL_API_KEY", "")).strip()
+        self.api_key = (os.getenv("SEOUL_API_KEY", "") if api_key is None else api_key).strip()
         self.fallback_provider = fallback_provider
 
     @staticmethod
@@ -118,8 +118,11 @@ class SeoulAPI(DataProvider):
                         rain_chance = probability
                 except ValueError:
                     pass
-            dust_status = str(weather_data.get("PM10_INDEX") or "").strip()
-            if dust_status not in ("좋음", "보통", "나쁨", "매우나쁨", "매우 나쁨"):
+            # 공식 서울 실시간 도시데이터의 미세먼지(PM10) 지표를 원문 그대로 보존합니다.
+            # 기존의 4등급 허용 목록은 "약간 나쁨" 같은 정상 응답도 버렸습니다.
+            raw_pm10 = weather_data.get("PM10_INDEX")
+            dust_status = raw_pm10.strip() if isinstance(raw_pm10, str) else None
+            if dust_status in ("", "-", "정보없음", "정보 없음", "null", "None"):
                 dust_status = None
             congestion = population.get("AREA_CONGEST_LVL")
             if isinstance(congestion, str):
@@ -140,6 +143,7 @@ class SeoulAPI(DataProvider):
                 population_min=low,
                 population_max=high,
                 updated_at=updated_at,
+                weather_updated_at=weather_data.get("WEATHER_TIME"),
                 traffic=traffic,
                 data_source="api",
                 rain_chance=rain_chance,

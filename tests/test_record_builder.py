@@ -13,7 +13,7 @@ from urban_data import UrbanData
 RECORD_KEYS = {
     "area", "source", "congestion", "level", "traffic", "traffic_level", "population",
     "population_min", "population_max", "temp", "temp_min", "temp_max", "rain_chance",
-    "dust", "updated_at", "analysis",
+    "dust", "updated_at", "weather_updated_at", "analysis",
 }
 
 
@@ -24,7 +24,7 @@ def builder():
 def test_build_maps_live_data_to_dashboard_record():
     data = UrbanData("강남역", " 붐빔 ", 7.9, updated_at="2026-11-29 09:00", traffic="서행",
                      data_source="api", rain_chance=60.0, dust_status="매우 나쁨",
-                     population_min=11000, population_max=14000, temp_min=1.0, temp_max=12.0)
+                     population_min=11000, population_max=14000, temp_min=1.0, temp_max=12.0, weather_updated_at="2026-11-29 08:50")
 
     record = builder().build(Place("강남역"), data)
 
@@ -34,7 +34,7 @@ def test_build_maps_live_data_to_dashboard_record():
         "traffic": "서행", "traffic_level": 2, "population": 12500,
         "population_min": 11000, "population_max": 14000,
         "temp": 7.9, "temp_min": 1.0, "temp_max": 12.0, "rain_chance": 60.0,
-        "dust": "매우나쁨", "updated_at": "2026-11-29 09:00", "analysis": "현재 매우 혼잡합니다.",
+        "dust": "매우나쁨", "updated_at": "2026-11-29 09:00", "analysis": "현재 매우 혼잡합니다.", "weather_updated_at": "2026-11-29 08:50",
     }
 
 

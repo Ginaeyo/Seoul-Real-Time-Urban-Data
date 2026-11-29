@@ -129,7 +129,7 @@
   .table-wrap { max-height: 520px; overflow: auto; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
   .empty { color: var(--muted); padding: 24px 0; text-align: center; }
-  .dust-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; }
+  .dust-grid { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 8px; text-align: center; }
   .dust-grid b { display: block; font-size: 22px; line-height: 1.2; }
 
   /* 데스크톱: 화면 크기와 상관없이 스크롤 없이 한 화면에 맞춘다 (표 안쪽 스크롤만 허용). */
@@ -220,9 +220,13 @@
         <h1 id="title">서울 실시간 도시데이터</h1>
         <div class="sub" id="subtitle"></div>
       </div>
-      <div class="src" id="updated"></div>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <button type="button" id="refresh-now" style="cursor:pointer;border:1px solid #b8c5dd;background:#fff;color:#172136;border-radius:8px;padding:9px 13px;font:inherit;font-weight:700">↻ 최신 데이터 갱신</button>
+        <div class="src" id="updated"></div>
+      </div>
     </header>
     <div class="notice" id="notice" role="alert" hidden></div>
+    <div id="refresh-status" role="status" aria-live="polite" class="updated"></div>
     <div id="view"></div>
   </main>
 </div>
@@ -235,9 +239,9 @@
   var RECORDS = DATA.records || [];
   var STALE_MINUTES = 60;
 
-  // ---------- 갱신 시각과 안내 문구 (빌드 때 채워진 DATA 사용) ----------
-  (function showMeta() {
-    var updated = DATA.generated_at ? "갱신 시각 " + DATA.generated_at : "갱신 시각 정보 없음";
+  // ---------- 갱신 시각: 페이지 생성 시각과 원본 관측 시각은 다름 ----------
+  function showMeta() {
+    var updated = DATA.generated_at ? "페이지 생성 " + DATA.generated_at : "페이지 생성 시각 정보 없음";
     document.getElementById("updated").textContent = updated;
     document.getElementById("side-updated").textContent = updated;
     var messages = [];
@@ -254,7 +258,62 @@
     var box = document.getElementById("notice");
     box.textContent = messages.join(" ");
     box.hidden = messages.length === 0;
-  })();
+  }
+  showMeta();
+  // 정적 HTML이므로 데이터는 GitHub Actions 재빌드/배포 후에만 변경된다.
+  // 서버의 새 data.json이 게시되면 현 화면(해시)을 유지하면서 새 HTML을 로드한다.
+  // file:// 로 직접 열었다면 HTTP 서버 또는 Pages에서 열어야 자동 확인이 된다.
+  var pollInProgress = false;
+  function checkPublishedUpdate() {
+    showMeta(); // 마지막 확인 시각과 무관하게 오래된 자료 경고를 갱신
+    if (location.protocol !== "http:" && location.protocol !== "https:") return;
+    if (pollInProgress || document.visibilityState === "hidden") return;
+    pollInProgress = true;
+    fetch("data.json?check=" + Date.now(), { cache: "no-store" })
+      .then(function (response) { if (!response.ok) throw Error("갱신 확인 실패"); return response.json(); })
+      .then(function (latest) {
+        if (latest.generated_at && latest.generated_at !== DATA.generated_at) {
+          var target = new URL(location.href);
+          target.searchParams.set("updated", String(Date.now()));
+          location.replace(target.toString());
+        }
+      })
+      .catch(function () { /* 배포 과정 또는 오프라인일 때 현재 데이터 유지 */ })
+      .finally(function () { pollInProgress = false; });
+  }
+  // 로컬 Python 서버에서는 새 데이터 수집을 요청한다. GitHub Pages에서는 배포된 파일만 다시 확인할 수 있다.
+  var refreshButton = document.getElementById("refresh-now");
+  var refreshStatus = document.getElementById("refresh-status");
+  refreshButton.addEventListener("click", function () {
+    if (pollInProgress) return;
+    refreshButton.disabled = true;
+    refreshStatus.textContent = "최신 데이터 확인 중… (로컬 서버에서는 121개 장소 재조회에 시간이 걸릴 수 있습니다.)";
+    fetch("refresh", { method: "POST", cache: "no-store" })
+      .then(function (response) {
+        if (response.ok) return response.json();
+        if (response.status === 404 || response.status === 405 || response.status === 501) {
+          return { publishedOnly: true };
+        }
+        throw new Error("데이터 갱신 요청 실패 (HTTP " + response.status + ")");
+      })
+      .then(function (result) {
+        if (result.publishedOnly) {
+          refreshStatus.textContent = "정적 웹사이트에서는 서버 API를 직접 재조회할 수 없습니다. 배포된 최신 파일을 확인합니다.";
+          checkPublishedUpdate();
+          return;
+        }
+        refreshStatus.textContent = "서울시 API 재조회 완료. 새 화면을 표시합니다.";
+        var target = new URL(location.href);
+        target.searchParams.set("updated", String(Date.now()));
+        location.replace(target.toString());
+      })
+      .catch(function (error) { refreshStatus.textContent = "갱신 실패: " + error.message; })
+      .finally(function () { refreshButton.disabled = false; });
+  });
+  setInterval(checkPublishedUpdate, 60000);
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") checkPublishedUpdate();
+  });
   var BY_NAME = {};
   RECORDS.forEach(function (r) { BY_NAME[r.area] = r; });
 
@@ -264,7 +323,8 @@
   var TRAFFIC = ["원활", "서행", "정체"];
   var TRAFFIC_ARC = ["#48cd90", "#f5c635", "#e6544e"];
   var TRAFFIC_TEXT = ["#397455", "#8a6800", "#ac393c"];
-  var DUST = ["좋음", "보통", "나쁨", "매우나쁨"];
+  var DUST = ["좋음", "보통", "약간 나쁨", "나쁨", "매우나쁨"];
+  var DUST_TEXT = ["#397455", "#8a6800", "#a66f21", "#a74e1c", "#ac393c"];
   var MUTED = "#646f81", TRACK = "#dfe3eb", INK = "#172136";
   var SVGNS = "http://www.w3.org/2000/svg";
   var VIEWS = { overview: "전체 현황", area: "지역 상세", compare: "두 지역 비교" };
@@ -314,11 +374,11 @@
     if (r.source === "sample") return '<span class="badge sample">샘플</span>';
     if (r.source === "unavailable") return '<span class="badge sample">데이터 없음</span>';
     return "";
-  }  function fmtTemp(v) { return v == null ? "정보 없음" : (Math.round(v * 10) / 10).toFixed(1) + "°C"; }
-  function fmtPeople(v) { return v == null ? "정보 없음" : "약 " + v.toLocaleString("ko-KR") + "명"; }
-  function fmtRain(v) { return v == null ? "정보 없음" : Math.round(v) + "%"; }
-  function dustColor(d) { var i = DUST.indexOf(d); return i < 0 ? MUTED : CROWD_TEXT[i]; }
-  function dustLabel(d) { return d === "매우나쁨" ? "매우 나쁨" : (d || "정보 없음"); }
+  }  function fmtTemp(v) { return v == null ? "—" : (Math.round(v * 10) / 10).toFixed(1) + "°C"; }
+  function fmtPeople(v) { return v == null ? "—" : "약 " + v.toLocaleString("ko-KR") + "명"; }
+  function fmtRain(v) { return v == null ? "—" : Math.round(v) + "%"; }
+  function dustColor(d) { var i = DUST.indexOf(d); return i < 0 ? MUTED : DUST_TEXT[i]; }
+  function dustLabel(d) { return d === "매우나쁨" ? "매우 나쁨" : (d || "—"); }
   function arc(cx, cy, R, r, a0, a1) {
     var large = a1 - a0 > Math.PI ? 1 : 0;
     function p(rad, a) { return (cx + rad * Math.cos(a)).toFixed(2) + "," + (cy + rad * Math.sin(a)).toFixed(2); }
@@ -492,7 +552,7 @@
     if (hasRain || hasDust) {
       var env = h("section", "card"), split = h("div", "split");
       if (hasRain) { var a = h("div"); a.appendChild(h("h3", null, "강수확률 " + badge(r))); a.appendChild(rainGauge(r, true)); split.appendChild(a); }
-      if (hasDust) { var b = h("div"); b.appendChild(h("h3", null, "미세먼지 " + badge(r))); b.appendChild(fit([dustValue(r, true)])); split.appendChild(b); }
+      if (hasDust) { var b = h("div"); b.appendChild(h("h3", null, "미세먼지(PM10) " + badge(r))); b.appendChild(fit([dustValue(r, true)])); split.appendChild(b); }
       env.appendChild(split); left.appendChild(env);
     }
     if (shown(r, r.population)) left.appendChild(card("추정 인구", populationGauge(r, false, true), r));
@@ -508,6 +568,10 @@
       main.appendChild(tc);
     }
     main.appendChild(h("div", "note", "인구혼잡도는 서울시 API의 4단계 분류입니다."));
+    var timestamps = [];
+    if (r.updated_at) timestamps.push("인구 관측: " + r.updated_at);
+    if (r.weather_updated_at) timestamps.push("기상 관측: " + r.weather_updated_at);
+    if (timestamps.length) main.appendChild(h("div", "note", esc(timestamps.join(" · "))));
     right.appendChild(main);
 
     grid.appendChild(left); grid.appendChild(right);
@@ -577,7 +641,7 @@
     [
       pairCard("도로 교통상황", x, y, x.traffic, y.traffic, function (r) { return fit([levelDonut(r.traffic_level, TRAFFIC, TRAFFIC_ARC, TRAFFIC_TEXT, "")]); }),
       pairCard("강수확률", x, y, x.rain_chance, y.rain_chance, function (r) { return rainGauge(r, true, true); }),
-      pairCard("미세먼지", x, y, x.dust, y.dust, function (r) { var d = dustValue(r); d.className += " small right"; return d; }, "auto"),
+      pairCard("미세먼지(PM10)", x, y, x.dust, y.dust, function (r) { var d = dustValue(r); d.className += " small right"; return d; }, "auto"),
       pairCard("추정 인구", x, y, x.population, y.population, function (r) {
         var v = h("div", "value small right", esc(fmtPeople(r.population)));
         if (r.population == null) v.style.color = MUTED;
@@ -593,7 +657,7 @@
   // 기본은 가나다순, 나머지는 값이 큰(나쁜/높은) 순. 값이 없는 지역은 맨 아래, 같으면 가나다순.
   var SORTS = [
     ["name", "가나다순"], ["level", "인구혼잡도 높은 순"], ["traffic_level", "도로 교통 막히는 순"],
-    ["dust", "미세먼지 나쁜 순"], ["temp", "기온 높은 순"], ["rain_chance", "강수확률 높은 순"]
+    ["dust", "미세먼지(PM10) 나쁜 순"], ["temp", "기온 높은 순"], ["rain_chance", "강수확률 높은 순"]
   ];
   function byName(a, b) { return a.area.localeCompare(b.area, "ko"); }
   function sortValue(r, key) {
@@ -614,7 +678,7 @@
 
   // ---------- 화면: 전체 현황 ----------
   function viewOverview(root) {
-    var crowd = [0, 0, 0, 0], traffic = [0, 0, 0], dust = [0, 0, 0, 0];
+    var crowd = [0, 0, 0, 0], traffic = [0, 0, 0], dust = DUST.map(function () { return 0; });
     var cu = 0, tu = 0, du = 0;
     RECORDS.forEach(function (r) {
       if (r.level) crowd[r.level - 1]++; else cu++;
@@ -623,16 +687,17 @@
     });
     var grid = h("div", "grid ov"), left = h("div", "col"), right = h("div", "col");
     var dg = h("div", "dust-grid", DUST.map(function (d, i) {
-      return '<div><b style="color:' + CROWD_TEXT[i] + '">' + dust[i] + '</b><span class="muted">' + dustLabel(d) + "</span></div>";
+      return '<div><b style="color:' + DUST_TEXT[i] + '">' + dust[i] + '</b><span class="muted">' + dustLabel(d) + "</span></div>";
     }).join(""));
-    var dc = card("미세먼지 농도", dg, null, "auto");
-    if (du) dc.appendChild(h("div", "mini-title", "정보 없음 " + du + "곳"));
+    var dc = card("미세먼지(PM10) 등급 분포", dg, null, "auto");
+    if (du) dc.appendChild(h("div", "mini-title", "미수신 " + du + "곳"));
     left.appendChild(dc);
     left.appendChild(card("인구혼잡도 분포", distributionDonut(crowd, CROWD, CROWD_ARC, cu)));
     left.appendChild(card("도로 교통 분포", distributionDonut(traffic, TRAFFIC, TRAFFIC_ARC, tu)));
 
     var main = h("section", "card");
     main.appendChild(h("h3", null, "지역 목록"));
+    main.appendChild(h("div", "updated", "— 표시: 해당 항목의 API 응답값이 없거나 검증에 실패한 경우입니다. 출처가 저장된 값·데이터 없음인 지역은 특히 관측 시각을 확인하세요."));
     var tools = h("div", "picker nowrap");
     var q = h("input"); q.placeholder = "지역명 검색"; q.value = state.q || "";
     var sort = h("select", null, SORTS.map(function (o) { return '<option value="' + o[0] + '">' + o[1] + "</option>"; }).join(""));
@@ -650,8 +715,8 @@
           function cell(v, text) { return shown(r, v) ? esc(text) : '<span class="muted">-</span>'; }
           var lv = r.level ? '<span class="dot" style="background:' + CROWD_ARC[r.level - 1] + '"></span>' : "";
           var tl = r.traffic_level ? '<span class="dot" style="background:' + TRAFFIC_ARC[r.traffic_level - 1] + '"></span>' : "";
-          return '<tr data-area="' + esc(r.area) + '"><td>' + esc(r.area) + "</td><td>" + lv + esc(r.congestion || "정보 없음") +
-            "</td><td>" + (shown(r, r.traffic) ? tl + esc(r.traffic || "정보 없음") : '<span class="muted">-</span>') +
+          return '<tr data-area="' + esc(r.area) + '"><td>' + esc(r.area) + "</td><td>" + lv + esc(r.congestion || "—") +
+            "</td><td>" + (shown(r, r.traffic) ? tl + esc(r.traffic || "—") : '<span class="muted">-</span>') +
             "</td><td>" + cell(r.temp, fmtTemp(r.temp)) + "</td><td>" + cell(r.rain_chance, fmtRain(r.rain_chance)) +
             "</td><td>" + cell(r.dust, dustLabel(r.dust)) + "</td><td>" + badge(r) + "</td></tr>";
         }).join("") + "</tbody></table>";

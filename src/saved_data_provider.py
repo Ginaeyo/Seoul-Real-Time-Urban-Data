@@ -49,6 +49,7 @@ class SavedDataProvider(DataProvider):
             population_min=low,
             population_max=high,
             updated_at=self._text(record.get("updated_at")),
+            weather_updated_at=self._text(record.get("weather_updated_at")),
             traffic=self._text(record.get("traffic")),
             data_source=SAVED,
             rain_chance=rain_chance,
