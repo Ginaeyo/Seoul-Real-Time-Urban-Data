@@ -1,164 +1,99 @@
-"""API 또는 네트워크 없이 MainApp의 흐름을 확인합니다."""
+"""API 또는 네트워크 없이 MainApp의 빌드 흐름을 확인합니다."""
 
-import importlib
+import json
 import os
 import sys
-import types
-
-import pytest
+from datetime import datetime
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+from data_analyzer import DataAnalyzer
+from data_provider import DataProvider
+from main import MainApp, create_provider, main
+from place import Place
+from record_builder import RecordBuilder
+from renderer import DashboardRenderer
+from saved_data_provider import SavedDataProvider
+from seoul_api import SeoulAPI
+from urban_data import UrbanData
+
+TEMPLATE = Path(__file__).resolve().parents[1] / "web" / "index.html"
+
 
 class FakeAreaManager:
-    pass
+    def get_areas(self):
+        return [Place("강남역"), Place("서울역")]
 
 
-class FakeLocationSelector:
+class FakeProvider(DataProvider):
     def __init__(self):
-        self.result = None
+        self.received = []
 
-    def select_location(self, area_manager):
-        return self.result
+    def get_data(self, place):
+        self.received.append(place.area_name)
+        if place.area_name == "서울역":
+            return UrbanData(place.area_name, data_source="unavailable", fallback_reason="request_failed")
+        return UrbanData(place.area_name, "붐빔", 7.9, data_source="api",
+                         population_min=100, population_max=200)
 
 
-class FakeSeoulAPI:
-    def __init__(self):
-        self.result = None
+class FakeRenderer(DashboardRenderer):
+    def __init__(self, name):
+        self.name = name
         self.received = None
 
-    def get_data(self, area):
-        self.received = area
-        return self.result
+    def render(self, snapshot):
+        self.received = snapshot
+        return self.name
 
 
-class FakeDataAnalyzer:
-    def analyze_congestion(self, congestion):
-        return f"분석: {congestion}"
+def make_app(renderers):
+    return MainApp(FakeProvider(), area_manager=FakeAreaManager(),
+                   record_builder=RecordBuilder(DataAnalyzer()), renderers=renderers,
+                   clock=lambda: datetime(2026, 11, 29, 9, 5))
 
 
-class FakeDashboard:
-    def __init__(self):
-        self.shown = None
+def test_build_queries_every_area_and_sends_one_snapshot_to_all_renderers():
+    html, data = FakeRenderer("index.html"), FakeRenderer("data.json")
+    app = make_app([html, data])
 
-    def display(self, place, urban_data):
-        self.shown = (place, urban_data)
+    snapshot = app.build()
 
-
-@pytest.fixture
-def app(monkeypatch):
-    fakes = {
-        "area_manager": ("AreaManager", FakeAreaManager),
-        "location_selector": ("LocationSelector", FakeLocationSelector),
-        "seoul_api": ("SeoulAPI", FakeSeoulAPI),
-        "data_analyzer": ("DataAnalyzer", FakeDataAnalyzer),
-        "dashboard": ("Dashboard", FakeDashboard),
-    }
-    for module_name, (class_name, fake_class) in fakes.items():
-        fake_module = types.ModuleType(module_name)
-        setattr(fake_module, class_name, fake_class)
-        monkeypatch.setitem(sys.modules, module_name, fake_module)
-
-    sys.modules.pop("main", None)
-    main = importlib.import_module("main")
-    yield main.MainApp(FakeSeoulAPI())
-    sys.modules.pop("main", None)
+    assert app.provider.received == ["강남역", "서울역"]
+    assert html.received is snapshot and data.received is snapshot
+    assert app.outputs == ["index.html", "data.json"]
+    assert snapshot.generated_at == "2026-11-29 09:05"
+    first, second = snapshot.records
+    assert (first["area"], first["level"], first["population"]) == ("강남역", 4, 150)
+    assert (second["area"], second["source"], second["congestion"]) == ("서울역", "unavailable", None)
+    assert snapshot.notice == "실시간 데이터를 받지 못한 지역이 있습니다: 정보 없음 1곳."
+    assert app.fallback_reasons == {"request_failed": 1}
 
 
-def test_api_failure_is_reported_without_crashing(app, capsys, monkeypatch):
-    inputs = iter(["1", "3"])
-    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
-
-    app.location_selector.result = "강남역"
-    app.api.result = None
-
-    app.run()
-
-    captured = capsys.readouterr()
-    assert "도시 데이터를 가져오지 못했습니다." in captured.out
+def test_build_works_without_renderers():
+    """OCP: 렌더러 구성과 무관하게 MainApp 코드는 같다."""
+    snapshot = make_app([]).build()
+    assert len(snapshot.records) == 2
 
 
-def test_invalid_location_stops_before_api_call(app, capsys, monkeypatch):
-    inputs = iter(["1", "3"])
-    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+def test_create_provider_wires_chain_by_api_key(tmp_path):
+    deploy = create_provider("test-key", tmp_path / "data.json")
+    local = create_provider("", tmp_path / "data.json")
 
-    app.location_selector.result = None
-
-    app.run()
-
-    captured = capsys.readouterr()
-    assert "잘못된 입력입니다." in captured.out
+    assert isinstance(deploy, SeoulAPI) and isinstance(deploy.fallback_provider, SavedDataProvider)
+    assert local.get_data(Place("강남역")).data_source == "sample"
 
 
-def test_successful_flow_displays_data_and_analysis(app, capsys, monkeypatch):
-    inputs = iter(["1", "3"])
-    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+def test_main_builds_site_without_api_key(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("SEOUL_API_KEY", raising=False)
+    out = tmp_path / "site"
 
-    place = types.SimpleNamespace(area_name="강남역")
-    data = types.SimpleNamespace(congestion="붐빔")
-    app.location_selector.result = place
-    app.api.result = data
-    monkeypatch.setattr(
-        sys.modules["main"], "plot_area_dashboard", lambda *args, **kwargs: "dashboard.png"
-    )
+    assert main(["--out", str(out), "--template", str(TEMPLATE)]) == 0
 
-    app.run()
-
-    captured = capsys.readouterr()
-    assert "분석: 붐빔" in captured.out
-
-
-def test_compare_flow_creates_congestion_chart(app, capsys, monkeypatch, tmp_path):
-    first = types.SimpleNamespace(area_name="강남역")
-    second = types.SimpleNamespace(area_name="홍대입구역(2호선)")
-    first_data = types.SimpleNamespace(congestion="여유", traffic="원활")
-    second_data = types.SimpleNamespace(congestion="붐빔", traffic="정체")
-    data_by_area = {
-        first.area_name: first_data,
-        second.area_name: second_data,
-    }
-    app.location_selector.select_comparison_areas = lambda _: (first, second)
-    app.api.get_data = lambda area: data_by_area[area.area_name]
-    app.analyzer.compare_congestion = lambda *args: "comparison summary"
-    plot_calls = []
-    monkeypatch.setattr(
-        sys.modules["main"],
-        "plot_congestion_comparison",
-        lambda *args, **kwargs: plot_calls.append((args, kwargs)) or tmp_path / "comparison.png",
-        raising=False,
-    )
-
-    app.compare_areas()
-
-    assert plot_calls == [
-        (("강남역", "여유", "홍대입구역(2호선)", "붐빔", None, None),
-         {"first_traffic": "원활", "second_traffic": "정체",
-          "first_population": None, "second_population": None,
-          "first_environment": (None, None), "second_environment": (None, None)})
-    ]
-    assert "그래프 저장 위치" in capsys.readouterr().out
-
-
-def test_menu_three_exits(app, capsys, monkeypatch):
-    monkeypatch.setattr("builtins.input", lambda _: "3")
-    app.run()
-    assert app.api.received is None
-    assert "프로그램을 종료합니다." in capsys.readouterr().out
-
-
-def test_mixed_sources_display_both_areas_without_ranking(app, capsys, monkeypatch):
-    first = types.SimpleNamespace(area_name="강남역")
-    second = types.SimpleNamespace(area_name="서울역")
-    live = types.SimpleNamespace(congestion="여유")
-    sample = types.SimpleNamespace(congestion="약간 붐빔 (샘플)")
-    app.location_selector.select_comparison_areas = lambda _: (first, second)
-    app.api.get_data = lambda area: live if area is first else sample
-    monkeypatch.setattr(sys.modules["main"], "plot_congestion_comparison", lambda *args, **kwargs: "comparison.png")
-
-    app.compare_areas()
-
+    payload = json.loads((out / "data.json").read_text(encoding="utf-8"))
+    assert len(payload["records"]) == 121
+    assert {record["source"] for record in payload["records"]} == {"sample"}
+    assert (out / "index.html").exists()
     output = capsys.readouterr().out
-    assert "첫 번째 지역 (실시간)" in output
-    assert "두 번째 지역 (시연)" in output
-    assert "혼잡도 순위는 비교하지 않습니다" in output
-    assert "comparison.png" in output
+    assert "지역 121곳 생성" in output and "missing_api_key 121" in output

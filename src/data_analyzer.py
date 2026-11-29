@@ -1,55 +1,54 @@
-"""혼잡도 정보를 이해하기 쉬운 설명으로 바꾸는 모듈.
-
-TODO(담당: 김효중 / main.py 연결: 민경환)
-- 혼잡도 값별로 사용자에게 보여 줄 설명을 반환한다.
-- None 또는 예상하지 못한 값에는 정보가 없다는 안내를 반환한다.
-- 분석 결과가 MainApp 실행 흐름에서 실제로 출력되도록 연결한다.
-"""
+"""혼잡도를 분석하고 표현 형식과 독립적인 결과를 반환합니다."""
+import math
+from congestion_levels import (
+    MIXED_SOURCES, normalize_congestion, normalize_traffic,
+    FIRST_MORE, SECOND_MORE, EQUAL, UNKNOWN,
+)
 
 
 class DataAnalyzer:
-
     def analyze_congestion(self, congestion):
-        if not congestion:
-            return "정보가 없습니다."
+        """혼잡도 단계(1~4) 또는 알 수 없는 경우 None을 반환합니다."""
+        return normalize_congestion(congestion)[0]
 
-        congestion = congestion.replace(" (샘플)", "").strip()
-
-        if congestion == "붐빔":
-            return "현재 매우 혼잡합니다."
-        elif congestion == "약간 붐빔":
-            return "현재 다소 혼잡합니다."
-        elif congestion == "보통":
-            return "현재 보통 수준입니다."
-        elif congestion == "여유":
-            return "현재 여유로운 상태입니다."
-
-        return "정보가 없습니다."
+    def traffic_level(self, traffic):
+        """도로 교통 단계(원활 1, 서행 2, 정체 3) 또는 알 수 없는 경우 None을 반환합니다."""
+        return normalize_traffic(traffic)[0]
 
     def compare_congestion(self, area1, congestion1, area2, congestion2):
-        levels = {
-            "여유": 1,
-            "보통": 2,
-            "약간 붐빔": 3,
-            "붐빔": 4
-        }
-
-        if isinstance(congestion1, str):
-            congestion1 = congestion1.replace(" (샘플)", "").strip()
-
-        if isinstance(congestion2, str):
-            congestion2 = congestion2.replace(" (샘플)", "").strip()
-
-        level1 = levels.get(congestion1)
-        level2 = levels.get(congestion2)
-
+        """두 지역의 비교 상태를 반환합니다. 지역명 인자는 기존 호출 호환성을 위해 유지합니다."""
+        level1 = self.analyze_congestion(congestion1)
+        level2 = self.analyze_congestion(congestion2)
         if level1 is None or level2 is None:
-            return "혼잡도를 비교할 수 없습니다."
-
+            return UNKNOWN
         if level1 > level2:
-            return f"{area1}이(가) {area2}보다 혼잡합니다."
+            return FIRST_MORE
+        if level1 < level2:
+            return SECOND_MORE
+        return EQUAL
 
-        elif level1 < level2:
-            return f"{area2}이(가) {area1}보다 혼잡합니다."
+    def calculate_population_midpoint(self, urban_data):
+        """유효한 인구 범위의 정수 중간값을 반환합니다."""
+        low = getattr(urban_data, "population_min", None)
+        high = getattr(urban_data, "population_max", None)
+        if type(low) is int and type(high) is int and 0 <= low <= high:
+            return (low + high) // 2
+        return None
 
-        return "두 지역의 혼잡도는 같습니다."
+    def compare_urban_data(self, first_data, second_data):
+        """출처가 일치하는 경우에만 혼잡도를 비교합니다."""
+        if first_data.data_source != second_data.data_source:
+            return MIXED_SOURCES
+        if first_data.data_source not in ("api", "sample"):
+            return UNKNOWN
+        return self.compare_congestion(first_data.area_name, first_data.congestion,
+                                       second_data.area_name, second_data.congestion)
+
+    def calculate_average_temperature(self, first_data, second_data):
+        """동일한 출처의 유효한 숫자형 기온 두 개의 산술평균을 반환합니다."""
+        if first_data.data_source != second_data.data_source or first_data.data_source not in ("api", "sample"):
+            return None
+        temps = (first_data.weather, second_data.weather)
+        if not all(type(t) in (int, float) and math.isfinite(t) for t in temps):
+            return None
+        return sum(temps) / 2

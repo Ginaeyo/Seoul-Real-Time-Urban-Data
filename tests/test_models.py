@@ -25,6 +25,14 @@ def test_urban_data_default_values():
     assert data.area_name is None
     assert data.congestion is None
     assert data.weather is None
+    assert data.temp_min is None
+    assert data.temp_max is None
+
+
+def test_urban_data_stores_temperature_range():
+    data = UrbanData("강남역", weather=7.9, temp_min=1.0, temp_max=12.0)
+
+    assert (data.temp_min, data.temp_max) == (1.0, 12.0)
 
 
 def test_urban_data_partial_values():

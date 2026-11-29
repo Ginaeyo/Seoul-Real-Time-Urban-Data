@@ -1,0 +1,90 @@
+name: Deploy dashboard to GitHub Pages
+
+# 서울시 실시간 도시데이터를 주기적으로 조회해 정적 대시보드(site/)를 만들고 Pages에 배포한다.
+# 필요 설정 (저장소 관리자):
+#   - Settings > Secrets and variables > Actions > SEOUL_API_KEY 등록
+#   - Settings > Pages > Build and deployment > Source: GitHub Actions
+on:
+  schedule:
+    # 10분마다 (정각 혼잡을 피해 4분부터). 예약 실행은 GitHub 사정에 따라 몇 분 늦어질 수 있다.
+    - cron: "4-59/10 * * * *"
+  # 병합 직후 바로 반영하려면 Actions 탭에서 수동 실행한다.
+  # (push 트리거는 tests.yml과 테스트가 중복되어 두지 않는다.)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 배포가 겹치지 않게 한 번에 하나만 실행한다. 진행 중인 배포는 취소하지 않는다.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Check API key
+        env:
+          SEOUL_API_KEY: ${{ secrets.SEOUL_API_KEY }}
+        run: |
+          if [ -z "$SEOUL_API_KEY" ]; then
+            echo "::error::SEOUL_API_KEY secret이 없습니다. 샘플 데이터가 배포되지 않도록 중단합니다."
+            exit 1
+          fi
+
+      - name: Download previous data.json
+        # 직전 배포의 값을 API 실패 시 '저장된 값'으로 쓴다. 첫 배포 등으로 없으면 건너뛴다.
+        run: |
+          if curl -fsSL --max-time 20 -o previous.json "${{ steps.pages.outputs.base_url }}/data.json"; then
+            echo "previous data.json downloaded"
+          else
+            rm -f previous.json
+            echo "no previous data.json"
+          fi
+
+      - name: Build site
+        env:
+          SEOUL_API_KEY: ${{ secrets.SEOUL_API_KEY }}
+        run: python src/main.py --out site --previous previous.json
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

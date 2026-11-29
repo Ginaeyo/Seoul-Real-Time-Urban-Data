@@ -75,12 +75,13 @@ SeoulAPI와 SampleDataProvider는 DataProvider를 상속하고 get_data()를 구
 ```python
 from abc import ABC, abstractmethod
 from urban_data import UrbanData
+from place import Place
 
 
 class DataProvider(ABC):
 
     @abstractmethod
-    def get_data(self, place) -> UrbanData:
+    def get_data(self, place: Place) -> UrbanData:
         pass
 ```
 
@@ -102,7 +103,7 @@ classDiagram
     DataProvider <|-- SeoulAPI
     DataProvider <|-- SampleDataProvider
 
-    SeoulAPI ..> SampleDataProvider : API 실패 시
+    SeoulAPI --> DataProvider : 대체 공급 객체
 
     LocationSelector ..> AreaManager : 검색
     LocationSelector ..> Place : 선택 결과
@@ -137,14 +138,24 @@ self.api = SeoulAPI()
 수정 후:
 
 ```python
-def __init__(self, api: DataProvider):
+def __init__(self, api: DataProvider, *, area_manager, location_selector, analyzer, dashboard):
     self.api = api
+    self.area_manager = area_manager
+    self.location_selector = location_selector
+    self.analyzer = analyzer
+    self.dashboard = dashboard
 ```
 
 실행 시 외부에서 데이터 제공 객체를 전달합니다.
 
 ```python
-MainApp(SeoulAPI()).run()
+MainApp(
+    SeoulAPI(fallback_provider=SampleDataProvider()),
+    area_manager=AreaManager(),
+    location_selector=LocationSelector(),
+    analyzer=DataAnalyzer(),
+    dashboard=Dashboard(),
+).run()
 ```
 
 이를 통해 구체적인 API 클래스에 대한 직접적인 의존성을 줄이고 테스트와 기능 확장을 쉽게 할 수 있습니다.
@@ -224,3 +235,26 @@ API 단위 테스트는 가짜 응답 또는 샘플 데이터를 활용합니다
 ## 라이선스
 
 이 프로젝트는 MIT 라이선스를 따릅니다. 자세한 내용은 [라이선스 파일](License)을 참고하세요.
+
+
+### SOLID 추가 리팩터링
+
+- MainApp은 분석과 출력 요청을 연결하고 Dashboard가 결과 및 그래프를 표시합니다.
+- DataAnalyzer는 혼잡도 단계(1~4 또는 None)와 비교 상태(first_more, second_more, equal, unknown)를 반환하며, Dashboard가 기존 한국어 안내 문장을 생성합니다. 실제·샘플 데이터 혼합 비교 제한은 유지합니다.
+- congestion_levels.py의 공통 혼잡도 기준을 분석 및 그래프에서 공유합니다.
+- SeoulAPI에는 fallback_provider를 반드시 주입해야 합니다. 실행 진입점에서는 SampleDataProvider를 전달합니다.
+
+### SeoulAPI 책임 분리 (SRP)
+- SeoulAPI는 API 요청, 응답 파싱, 유효성 검증 및 수치형 변환, 대체 데이터 요청을 담당합니다. 사용자 대상 메시지는 출력하지 않습니다.
+- UrbanData.weather는 기본 공급자에서 float 또는 None이며, population_min/max는 int 또는 None입니다. 기존 population 필드는 호환용으로 유지하지만 API 공급자는 중간값 문자열을 채우지 않습니다.
+- DataAnalyzer.calculate_population_midpoint(data)가 범위 중간값(정수 몫)을 반환합니다. MainApp은 이를 Dashboard에 전달하고, Dashboard와 차트 모듈이 표현합니다.
+- 대체 사유는 UrbanData.fallback_reason에 저장하고 Dashboard에서 안내합니다. 샘플 인구수는 기존처럼 미제공입니다.
+- 기존 CSV 121개 지역과 클래스 10개를 유지합니다. 외부에서 기존 weather/population 문자열에 의존하는 코드는 새 데이터 계약에 맞춰야 합니다.
+
+### 추가 SOLID 개선 (1~6)
+- 출처는 `UrbanData.data_source` (`api`/`sample`)로만 판단합니다. 샘플 혼잡도 값에는 표시용 접미사를 저장하지 않습니다.
+- `DataAnalyzer.compare_urban_data`가 출처와 혼잡도 비교를 담당합니다. `calculate_average_temperature`가 동일 출처의 유효한 숫자형 기온 평균을 반환하며, 혼합 출처 또는 누락 값은 None입니다.
+- `MainApp`은 모든 협력 객체를 생성자에서 주입받습니다. 구체 객체의 생성은 실행 진입점에서 수행합니다.
+- `SeoulAPI`는 대체 공급자를 필수로 주입받으며, `DataProvider.get_data`의 입력은 `Place` 객체입니다. 대체 공급에도 동일한 Place 객체를 전달합니다.
+- 차트 함수는 출처 인자를 명시적으로 받고, 평균 기온은 계산된 값을 전달받습니다. 기존 외부 호출 코드는 새 시그니처에 맞춰야 합니다.
+- LocationSelector 출력, AreaManager CSV 경로 및 SeoulAPI 내부 메서드 분리는 변경하지 않았습니다.
